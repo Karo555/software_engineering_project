@@ -106,8 +106,8 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationError" }
         "429": { $ref: "#/components/responses/RateLimited" }
-
         "500": { $ref: "#/components/responses/InternalError" }
+
   /auth/login:
     post:
       tags: [auth]
@@ -137,8 +137,8 @@ paths:
         "401": { $ref: "#/components/responses/InvalidCredentialsOnLogin" }
         "422": { $ref: "#/components/responses/ValidationError" }
         "429": { $ref: "#/components/responses/RateLimited" }
-
         "500": { $ref: "#/components/responses/InternalError" }
+
   /auth/refresh:
     post:
       tags: [auth]
@@ -163,8 +163,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Token" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-
         "500": { $ref: "#/components/responses/InternalError" }
+
   /auth/logout:
     post:
       tags: [auth]
@@ -186,8 +186,8 @@ paths:
           description: Logged out
           headers:
             Set-Cookie: { $ref: "#/components/headers/ClearRefreshCookie" }
-
         "500": { $ref: "#/components/responses/InternalError" }
+
   /auth/me:
     get:
       tags: [auth]
@@ -200,8 +200,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-
         "500": { $ref: "#/components/responses/InternalError" }
+
   # ----------------------------------------------------------------- notes (H2)
   /notes:
     get:
@@ -231,6 +231,8 @@ paths:
         suggestions are generated in the background, with this note as the `source` of
         each one. Poll `GET /notes/{note_id}/suggestions` until `status` is `ready` or
         `failed`. An LLM failure never makes this request fail.
+
+        Rate-limited per user, because each save starts an LLM job.
       requestBody:
         required: true
         content:
@@ -244,7 +246,7 @@ paths:
               schema: { $ref: "#/components/schemas/Note" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationError" }
-
+        "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/InternalError" }
   /notes/{note_id}:
     parameters:
@@ -272,11 +274,22 @@ paths:
         - the embedding is recomputed;
         - every link to or from this note that is still `suggested` is deleted, because
           its reason may no longer be true;
+        - `content_version` goes up by one;
         - `suggestion_status` goes back to `pending` and new suggestions are generated
           in the background, as when creating a note.
 
         Accepted and rejected links are always kept. Changing only `entry_date` touches
-        no links.
+        no links and doesn't change `content_version`.
+
+        **An older job never writes over a newer one.** A job may still be running, or
+        waiting to retry, when the content changes again or the note is deleted. So a job
+        records the note's `content_version` when it starts. Before writing any link or
+        `suggestion_status`, it checks, in the same Neo4j transaction as the write, that
+        the note still exists with that same `content_version`, and that each candidate
+        note still exists. If either check fails, the job stops without writing. Jobs find
+        notes with `MATCH`, never `MERGE`, so they can't recreate a deleted note.
+
+        Rate-limited like `POST /notes` when `content` changes, because that starts an LLM job.
       requestBody:
         required: true
         content:
@@ -291,16 +304,19 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/InternalError" }
     delete:
       tags: [notes]
       operationId: deleteNote
       summary: Delete a note and all of its links
+      description: |
+        Also cancels the note's suggestion job. A job that is already running stops
+        without writing anything, because the note no longer exists (see `PATCH`).
       responses:
         "204": { description: Note and its links deleted }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
-
         "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
   # -------------------------------------------------------- suggestions (H3/H4)
@@ -325,9 +341,9 @@ paths:
               schema: { $ref: "#/components/schemas/NoteSuggestions" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
-
         "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
+
   /suggestions:
     get:
       tags: [suggestions]
@@ -344,9 +360,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/LinkList" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-
         "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
+
   /suggestions/{link_id}/accept:
     parameters:
       - { $ref: "#/components/parameters/LinkId" }
@@ -364,9 +380,9 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
-
         "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
+
   /suggestions/{link_id}/reject:
     parameters:
       - { $ref: "#/components/parameters/LinkId" }
@@ -386,9 +402,9 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
-
         "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
+
   # ----------------------------------------------------------------- graph (H5)
   /graph:
     get:
@@ -410,8 +426,8 @@ paths:
               schema: { $ref: "#/components/schemas/Graph" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationError" }
-
         "500": { $ref: "#/components/responses/InternalError" }
+
   # ------------------------------------------------------------------ chat (H6)
   /chat/sessions:
     get:
@@ -448,8 +464,8 @@ paths:
               schema: { $ref: "#/components/schemas/ChatSession" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationError" }
-
         "500": { $ref: "#/components/responses/InternalError" }
+
   /chat/sessions/{session_id}:
     parameters:
       - { $ref: "#/components/parameters/SessionId" }
@@ -475,9 +491,9 @@ paths:
         "204": { description: Session deleted }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
-
         "422": { $ref: "#/components/responses/ValidationError" }
         "500": { $ref: "#/components/responses/InternalError" }
+
   /chat/sessions/{session_id}/messages:
     parameters:
       - { $ref: "#/components/parameters/SessionId" }
@@ -523,8 +539,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AccountExport" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-
         "500": { $ref: "#/components/responses/InternalError" }
+
   /account/delete:
     post:
       tags: [account]
@@ -565,8 +581,8 @@ paths:
         "403": { $ref: "#/components/responses/WrongPassword" }
         "422": { $ref: "#/components/responses/ValidationError" }
         "429": { $ref: "#/components/responses/RateLimited" }
-
         "500": { $ref: "#/components/responses/InternalError" }
+
   # ---------------------------------------------------------------- health
   /health:
     servers:
@@ -822,14 +838,23 @@ components:
         `pending`: running (or waiting to retry), so poll again.
         `ready`: finished; there may be zero suggestions.
         `failed`: every retry failed; the note is saved but has no suggestions.
+        Only the job for the note's current `content_version` may set this, so an older
+        job can't mark the note `failed` while a newer one is still running.
     Note:
       type: object
-      required: [id, content, entry_date, suggestion_status, created_at, updated_at]
+      required: [id, content, entry_date, suggestion_status, content_version, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         content: { type: string }
         entry_date: { type: string, format: date }
         suggestion_status: { $ref: "#/components/schemas/SuggestionStatus" }
+        content_version:
+          type: integer
+          minimum: 1
+          description: |
+            Starts at 1 and goes up by one each time `content` changes. Suggestion jobs use
+            it to tell whether their results are stale. `updated_at` isn't used for this,
+            because it also changes when only `entry_date` is edited.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     NoteDetail:

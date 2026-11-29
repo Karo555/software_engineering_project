@@ -114,6 +114,18 @@ set with. Starlette's `delete_cookie` defaults to `Path=/`, which wouldn't clear
   deleted, and new suggestions are generated. Accepted and rejected links are always kept.
 - **Job status:** each note stores `suggestion_status` (`pending`, `ready` or `failed`), so the
   client knows whether to keep polling. Zero suggestions alone can't tell these apart.
+- **Stale jobs never write:** each note has a `content_version` that goes up whenever its content
+  changes. A job records it when it starts. Before writing links or `suggestion_status`, in the same
+  Neo4j transaction as the write, the job checks that the note still exists with that version and that
+  its candidates still exist. Otherwise it stops without writing. This keeps an old job, still
+  running or waiting to retry after an edit or delete, from:
+  - adding a second set of suggestions, which would break the limit of 5;
+  - marking the note `failed` while the newer job is still running;
+  - linking to a deleted note.
+
+  Jobs find notes with `MATCH`, never `MERGE`, so they can't recreate a deleted note.
+- **Rate limit:** creating a note, or editing its content, starts an LLM job, so both are limited
+  per user (429), like asking a question.
 
 ## Errors
 
@@ -143,7 +155,7 @@ in #16.
 | 405 | `method_not_allowed` | Wrong HTTP method for the path |
 | 409 | `conflict` | Email already registered; suggestion already accepted or rejected |
 | 422 | `validation_error` | Invalid body, bad UUID in the path, or `limit`/`offset` out of range |
-| 429 | `rate_limited` | Too many requests, including password attempts on register, login and account deletion (`Retry-After` header) |
+| 429 | `rate_limited` | Too many requests: password attempts (register, login, account deletion) and LLM work (creating or editing a note, asking a question). `Retry-After` header. |
 | 500 | `internal_error` | Anything unexpected. No internal details are included. |
 | 503 | `llm_unavailable` | The LLM failed or timed out while answering a question |
 
@@ -173,9 +185,11 @@ user out.
 
 ## Changes this needs elsewhere
 
-**Data model (#10, PR #72):**
+**Data model (#10).** PR #72 was merged without these, so they need a follow-up change to
+`docs/diagrams/data-model.drawio`:
 - Add `id : UUID` to `LINKED_TO`, so accept and reject can address a link.
 - Add `suggestion_status : pending | ready | failed` to `Note`.
+- Add `content_version : int` to `Note`, starting at 1.
 - Add a `refresh_tokens` table: `id`, `user_id` (FK → `users`, on delete cascade), `token_hash`
   (unique), `created_at`, `last_used_at`, `revoked_at` (nullable).
 
