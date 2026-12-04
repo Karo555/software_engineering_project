@@ -1,10 +1,15 @@
+import os
 from collections.abc import Iterator
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.orm import Session
 
 from app.config import Settings
+from app.db.models import Base
+from app.db.postgres import get_db
 from app.main import create_app
 
 FRONTEND_ORIGIN = "http://localhost:5173"
@@ -32,5 +37,40 @@ def app(settings: Settings) -> FastAPI:
 def client(app: FastAPI) -> Iterator[TestClient]:
     # The context manager runs the lifespan. The drivers connect lazily, so no database
     # is needed unless a test pings one.
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture(scope="session")
+def postgres_engine() -> Iterator[Engine]:
+    """A real PostgreSQL for tests that need one, from `TEST_DATABASE_URL`.
+
+    Skipped when it isn't set. Use a throwaway database: every test empties the tables.
+    CI sets it; locally, for example:
+
+        docker run --rm -d -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test postgres:17-alpine
+        TEST_DATABASE_URL=postgresql+psycopg://postgres:test@127.0.0.1:55432/postgres pytest
+    """
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL is not set")
+    engine = create_engine(url)
+    Base.metadata.create_all(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def db_client(app: FastAPI, postgres_engine: Engine) -> Iterator[TestClient]:
+    """Like `client`, but requests use the test database, emptied before each test."""
+    with postgres_engine.begin() as connection:
+        tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+        connection.execute(text(f"TRUNCATE {tables} CASCADE"))
+
+    def get_test_db() -> Iterator[Session]:
+        with Session(postgres_engine) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = get_test_db
     with TestClient(app) as test_client:
         yield test_client
