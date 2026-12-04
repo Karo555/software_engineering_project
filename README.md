@@ -37,6 +37,11 @@ Code in `backend/` and `frontend/` is mounted into the containers and reloads on
 Database data is kept in named volumes. `docker compose down` keeps it, and
 `docker compose down -v` deletes it.
 
+The backend container applies the PostgreSQL migrations (`alembic upgrade head`) each time
+it starts. After changing `backend/app/db/models.py`, add a migration in
+`backend/migrations/versions/`; `docker compose exec backend alembic revision --autogenerate
+-m "..."` writes a first draft.
+
 If a port is already in use on your machine, override it in `.env`
 (see the optional port settings in `.env.example`).
 
