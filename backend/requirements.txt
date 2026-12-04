@@ -5,3 +5,6 @@ neo4j>=5.26
 sqlalchemy>=2.0
 psycopg[binary]>=3.2
 alembic>=1.14
+# FastAPI 0.165 passes get_logger() arguments by position, which opentelemetry-api 1.46
+# made keyword-only, so every request fails with a TypeError. Remove once FastAPI is fixed.
+opentelemetry-api<1.46
