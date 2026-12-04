@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.db import neo4j
 from app.main import create_app
 
 FRONTEND_ORIGIN = "http://localhost:5173"
@@ -26,6 +27,12 @@ def settings() -> Settings:
 @pytest.fixture
 def app(settings: Settings) -> FastAPI:
     return create_app(settings)
+
+
+@pytest.fixture(autouse=True)
+def no_schema_setup(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Creating the schema at start-up needs a running Neo4j, so tests skip it.
+    monkeypatch.setattr(neo4j, "create_schema", lambda _: None)
 
 
 @pytest.fixture
