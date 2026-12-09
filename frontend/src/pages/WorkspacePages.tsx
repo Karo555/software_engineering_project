@@ -16,7 +16,7 @@ export function NotesPage() {
           Explore your graph <span aria-hidden="true">→</span>
         </Link>
       </div>
-      <div className="section-label">All notes</div>
+      <h2 className="section-label">All notes</h2>
       <div className="empty-panel">
         <Icon name="notes" />
         <h2>A space for your thoughts</h2>
@@ -34,7 +34,7 @@ export function NewNotePage() {
       <Link className="text-link" to="/notes">
         ← All notes
       </Link>
-      <h1 className="mt-6">New note</h1>
+      <h1 className="editor-title">New note</h1>
       <p className="page-description">Give your ideas a place to grow.</p>
       <div className="empty-panel">
         <Icon name="notes" />

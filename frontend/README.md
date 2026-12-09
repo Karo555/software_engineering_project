@@ -73,3 +73,19 @@ This issue implements the shared shell and page containers, not fake patient or
 note data. The pages explicitly show unavailable states until their features land:
 notes/editor (#27), graph (#35), chat (#39), and authentication (#26). Search,
 account controls and dark mode from the larger mockups are not part of this shell.
+
+### Accessibility and review checks
+
+The root redirect runs before the layout mounts, so entering `/` leaves the first
+Tab stop on the skip link. Later route changes focus the main region with a visible
+focus indicator. Titles, breadcrumbs and sidebar selection use the same matched
+route metadata; an unknown URL such as `/notes/abc` has no selected sidebar item.
+The breadcrumb is a separate named navigation landmark.
+
+The shell intentionally uses system fonts and custom CSS for its components;
+Tailwind remains configured for later features. Mobile navigation retains the DOM
+order: brand, New note, navigation, then page content. No positive tabindex or CSS
+reordering changes the keyboard sequence.
+
+Review screenshots and manual regression steps are in
+[the layout review guide](../docs/screenshots/README.md).

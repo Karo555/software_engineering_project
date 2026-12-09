@@ -17,7 +17,9 @@ describe("workspace navigation", () => {
     renderAt();
     expect(await screen.findByRole("heading", { name: "Your notes" })).toBeVisible();
     expect(
-      within(screen.getByRole("navigation")).getByRole("link", { name: "Notes" }),
+      within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", {
+        name: "Notes",
+      }),
     ).toHaveAttribute("aria-current", "page");
   });
 
@@ -50,7 +52,7 @@ describe("workspace navigation", () => {
     expect(screen.getByRole("heading", { name: "Your knowledge graph" })).toBeVisible();
     expect(screen.getByRole("main")).toHaveFocus();
     expect(document.title).toBe("Knowledge graph · Nodebook");
-    const nav = screen.getByRole("navigation");
+    const nav = screen.getByRole("navigation", { name: "Main navigation" });
     within(nav).getByRole("link", { name: "Knowledge graph" }).focus();
     await user.tab();
     expect(within(nav).getByRole("link", { name: "Ask your notes" })).toHaveFocus();
@@ -62,10 +64,41 @@ describe("workspace navigation", () => {
     );
   });
 
+  it("keeps the skip link first in the tab order after the root redirect", async () => {
+    const user = userEvent.setup();
+    renderAt("/");
+    await screen.findByRole("heading", { name: "Your notes" });
+    expect(screen.getByRole("main")).not.toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Skip to main content" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Nodebook home" })).toHaveFocus();
+  });
+
+  it.each(["/notes/abc", "/notes/new/extra", "/graph/abc", "/chat/abc"])(
+    "labels unmatched route %s as not found without an active sidebar link",
+    (path) => {
+      renderAt(path);
+      expect(screen.getByRole("heading", { name: "Page not found" })).toBeVisible();
+      expect(document.title).toBe("Page not found · Nodebook");
+      expect(
+        within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("Page not found"),
+      ).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("main", { name: "Page not found" })).toBeVisible();
+      const nav = screen.getByRole("navigation", { name: "Main navigation" });
+      for (const link of within(nav).getAllByRole("link")) {
+        expect(link).not.toHaveAttribute("aria-current");
+        expect(link).not.toHaveClass("active");
+      }
+    },
+  );
+
   it("keeps Notes selected for its nested editor route", () => {
     renderAt("/notes/new");
     expect(
-      within(screen.getByRole("navigation")).getByRole("link", { name: "Notes" }),
+      within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", {
+        name: "Notes",
+      }),
     ).toHaveAttribute("aria-current", "page");
   });
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, matchRoutes, useLocation } from "react-router-dom";
+import { workspaceRoutes } from "../workspaceRoutes";
 import { Icon } from "./Icon";
 
 const destinations = [
@@ -12,8 +13,8 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
-  const current = destinations.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`));
-  const title = pathname === "/notes/new" ? "New note" : (current?.label ?? "Page not found");
+  const matched = matchRoutes(workspaceRoutes, pathname)?.at(-1)?.route.handle;
+  const title = matched?.title ?? "Page not found";
 
   useEffect(() => {
     document.title = `${title} · Nodebook`;
@@ -39,14 +40,15 @@ export function AppLayout() {
         </Link>
         <nav aria-label="Main navigation" className="main-nav">
           {destinations.map(({ to, label, icon }) => (
-            <NavLink
+            <Link
               key={to}
               to={to}
-              className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
+              aria-current={matched?.section === to ? "page" : undefined}
+              className={`nav-link${matched?.section === to ? " active" : ""}`}
             >
               <Icon name={icon} />
               <span>{label}</span>
-            </NavLink>
+            </Link>
           ))}
         </nav>
         <section className="recent-notes" aria-labelledby="recent-heading">
@@ -67,9 +69,12 @@ export function AppLayout() {
       </aside>
       <div className="workspace">
         <header className="workspace-header">
-          <span>My workspace</span>
-          <span aria-hidden="true">/</span>
-          <span>{title}</span>
+          <nav aria-label="Breadcrumb">
+            <ol className="breadcrumb">
+              <li>My workspace</li>
+              <li aria-current="page">{title}</li>
+            </ol>
+          </nav>
         </header>
         <main
           id="main-content"
