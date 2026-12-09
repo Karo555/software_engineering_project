@@ -82,3 +82,9 @@ jobs:
       - name: Vitest
         if: ${{ !cancelled() }}
         run: npm test
+      - name: Typecheck and build
+        if: ${{ !cancelled() }}
+        run: npm run build
+      - name: API contract types
+        if: ${{ !cancelled() }}
+        run: npm run api:check
