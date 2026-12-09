@@ -1,7 +1,10 @@
 import os
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from alembic import command as alembic_command
+from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
@@ -13,15 +16,22 @@ from app.db.postgres import get_db
 from app.main import create_app
 
 FRONTEND_ORIGIN = "http://localhost:5173"
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
 def settings() -> Settings:
     # Passed explicitly, so the tests don't depend on the environment or a .env file.
+    # Both databases point at port 1, where nothing listens, so a test that reaches the real
+    # drivers by mistake fails fast. Not the default ports: CI runs a Postgres on 5432 for
+    # the TEST_DATABASE_URL tests, and those use their own engine.
     return Settings(
         postgres_user="nodebook",
         postgres_password="postgres-password",
         postgres_db="nodebook",
+        postgres_host="127.0.0.1",
+        postgres_port=1,
+        neo4j_uri="bolt://127.0.0.1:1",
         neo4j_password="neo4j-password",
         jwt_secret="x" * 32,
         cors_origins=FRONTEND_ORIGIN,
@@ -55,7 +65,12 @@ def postgres_engine() -> Iterator[Engine]:
     if not url:
         pytest.skip("TEST_DATABASE_URL is not set")
     engine = create_engine(url)
-    Base.metadata.create_all(engine)
+    # The schema comes from the migrations, not the models, so the tests also catch the two
+    # drifting apart (for example a missing unique index on lower(email)).
+    config = AlembicConfig(str(BACKEND_DIR / "alembic.ini"))
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        alembic_command.upgrade(config, "head")
     yield engine
     engine.dispose()
 

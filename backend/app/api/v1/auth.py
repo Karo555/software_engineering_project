@@ -37,7 +37,9 @@ def register(body: RegisterRequest, db: Annotated[Session, Depends(get_db)]) -> 
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        if EMAIL_INDEX in str(exc.orig):
+        # psycopg reports the violated constraint by name, so no matching on message text.
+        diag = getattr(exc.orig, "diag", None)
+        if diag is not None and diag.constraint_name == EMAIL_INDEX:
             raise ApiError(409, "conflict", "An account with this email already exists.") from None
         raise
     db.refresh(user)
