@@ -28,6 +28,14 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    # The tests pass their own connection (to TEST_DATABASE_URL); otherwise use the settings.
+    connection = config.attributes.get("connection")
+    if connection is not None:
+        context.configure(connection=connection, target_metadata=target_metadata)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
+
     engine = create_engine(get_settings().database_url, poolclass=pool.NullPool)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
