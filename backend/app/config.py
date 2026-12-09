@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # Browser origins allowed to call the API, comma-separated.
     cors_origins: str = "http://localhost:5173"
 
+    # Logging. DEBUG shows more detail; WARNING and ERROR show less.
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
     @property
     def database_url(self) -> str:
         """SQLAlchemy URL, with the user and password escaped so `@`, `:` or `/` are safe."""
