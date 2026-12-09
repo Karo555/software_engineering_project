@@ -45,6 +45,8 @@ it starts. After changing `backend/app/db/models.py`, add a migration in
 If a port is already in use on your machine, override it in `.env`
 (see the optional port settings in `.env.example`).
 
+Frontend-only setup and API type generation are documented in [frontend/README.md](frontend/README.md).
+
 ## Contributing
 
 Branch naming, commit style, review rules and the Definition of Done are in
