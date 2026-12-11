@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
@@ -11,6 +11,18 @@ class RegisterRequest(BaseModel):
     email: Annotated[EmailStr, Field(max_length=320)]
     password: str = Field(min_length=8, max_length=128)
     display_name: DisplayName | None = None
+
+
+class LoginRequest(BaseModel):
+    # No length rules on the password: a wrong one gets the same 401 whatever its length.
+    email: EmailStr
+    password: str
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int  # seconds
 
 
 class User(BaseModel):
