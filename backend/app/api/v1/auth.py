@@ -1,21 +1,39 @@
-"""`/api/v1/auth`: registration. Login, refresh, logout and `/me` come in #20 and #21."""
+"""`/api/v1/auth`: registration, login, refresh and logout. `/me` comes in #21."""
 
+import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Cookie, Depends, Request, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth.passwords import hash_password
+from app.auth.passwords import hash_password, needs_rehash, verify_password
+from app.auth.tokens import (
+    create_access_token,
+    create_refresh_token,
+    revoke_refresh_token,
+    use_refresh_token,
+)
+from app.config import Settings
 from app.db import models
 from app.db.postgres import get_db
 from app.errors import ApiError
-from app.schemas.users import RegisterRequest, User
+from app.schemas.users import LoginRequest, RegisterRequest, Token, User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 # The unique index on lower(email), from the first migration.
 EMAIL_INDEX = "uq_users_email_lower"
+
+REFRESH_COOKIE = "nodebook_refresh"
+COOKIE_PATH = "/api/v1/auth"  # the browser sends the cookie only to these endpoints
+
+# Checked when the email is unknown, so that login takes as long as for a wrong password.
+# Otherwise the response time would reveal which emails are registered.
+_DUMMY_HASH = hash_password("not a real password")
+
+RefreshCookie = Annotated[str | None, Cookie(alias=REFRESH_COOKIE)]
 
 
 @router.post(
@@ -44,3 +62,88 @@ def register(body: RegisterRequest, db: Annotated[Session, Depends(get_db)]) -> 
         raise
     db.refresh(user)
     return User.model_validate(user)
+
+
+@router.post(
+    "/login",
+    summary="Log in and start a session",
+    responses={401: {"description": "Unknown email or wrong password"}},
+)
+def login(
+    body: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> Token:
+    """Returns an access token and sets the refresh-token cookie."""
+    # lower(email) matches the unique index, so the case typed at login doesn't matter.
+    user = db.scalar(
+        select(models.User).where(func.lower(models.User.email) == func.lower(body.email))
+    )
+    password_hash = user.password_hash if user else _DUMMY_HASH
+    password_ok = verify_password(password_hash=password_hash, password=body.password)
+    if user is None or not password_ok:
+        raise ApiError(401, "invalid_credentials", "Invalid email or password.")
+
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(body.password)
+    return _start_session(request.app.state.settings, response, db, user.id)
+
+
+@router.post(
+    "/refresh",
+    summary="Get a new access token",
+    responses={401: {"description": "The session has ended"}},
+)
+def refresh(
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    refresh_token: RefreshCookie = None,
+) -> Token:
+    """Swaps the refresh-token cookie for a new one, and returns a new access token."""
+    user_id = use_refresh_token(db, refresh_token) if refresh_token else None
+    if user_id is None:
+        raise ApiError(401, "unauthorized", "Your session has expired. Please log in again.")
+    return _start_session(request.app.state.settings, response, db, user_id)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Log out")
+def logout(
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    refresh_token: RefreshCookie = None,
+) -> None:
+    """Revokes the refresh token and clears the cookie. Works without a session too."""
+    if refresh_token:
+        revoke_refresh_token(db, refresh_token)
+        db.commit()
+    response.delete_cookie(
+        REFRESH_COOKIE,
+        path=COOKIE_PATH,
+        secure=request.app.state.settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def _start_session(
+    settings: Settings, response: Response, db: Session, user_id: uuid.UUID
+) -> Token:
+    """Create both tokens, commit, and set the cookie."""
+    refresh_token = create_refresh_token(db, user_id, settings)
+    db.commit()
+    response.set_cookie(
+        REFRESH_COOKIE,
+        refresh_token,
+        max_age=settings.refresh_token_idle_minutes * 60,
+        path=COOKIE_PATH,
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+    return Token(
+        access_token=create_access_token(user_id, settings),
+        expires_in=settings.access_token_expire_minutes * 60,
+    )
