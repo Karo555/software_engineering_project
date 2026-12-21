@@ -17,6 +17,7 @@ PlantUML extension for VS Code or JetBrains.
 | Use-case diagram | [use-case.puml](use-case.puml) | #8 |
 | Component diagram | [component.puml](component.puml) | #9 |
 | Data model | [data-model.drawio](data-model.drawio) | #10 |
+| Save note and suggest links sequence | [sequence-save-note-and-suggest-links.drawio](sequence-save-note-and-suggest-links.drawio) | #11 |
 | Ask the agent sequence | [sequence-ask-agent.drawio](sequence-ask-agent.drawio) | #12 |
 
 ## Use-case diagram

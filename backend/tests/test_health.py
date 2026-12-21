@@ -81,8 +81,8 @@ def test_health_reports_a_hanging_database_as_down(
 
 
 def test_health_reports_down_against_an_unreachable_database(client: TestClient) -> None:
-    # The real pings, against the test settings' hosts, where nothing is listening.
+    # The real pings, against port 1 from the `settings` fixture, where nothing listens.
     response = client.get("/health")
 
     assert response.status_code == 503
-    assert response.json()["checks"]["api"] == "ok"
+    assert response.json()["checks"] == {"api": "ok", "neo4j": "down", "postgres": "down"}

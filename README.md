@@ -48,6 +48,8 @@ The backend creates the Neo4j constraints and indexes when it starts
 If a port is already in use on your machine, override it in `.env`
 (see the optional port settings in `.env.example`).
 
+Frontend-only setup and API type generation are documented in [frontend/README.md](frontend/README.md).
+
 ## Contributing
 
 Branch naming, commit style, review rules and the Definition of Done are in

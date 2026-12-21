@@ -1,6 +1,10 @@
-"""PostgreSQL engine. The models and migrations come in #17."""
+"""PostgreSQL engine and per-request sessions. The tables are in `models.py`."""
 
+from collections.abc import Iterator
+
+from fastapi import Request
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.orm import Session
 
 from app.config import Settings
 
@@ -20,3 +24,9 @@ def ping(engine: Engine) -> None:
     """Run a trivial query. Raises if PostgreSQL is unreachable or rejects the credentials."""
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
+
+
+def get_db(request: Request) -> Iterator[Session]:
+    """FastAPI dependency: a database session for one request, closed afterwards."""
+    with Session(request.app.state.postgres) as session:
+        yield session
