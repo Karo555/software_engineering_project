@@ -45,6 +45,10 @@ it starts. After changing `backend/app/db/models.py`, add a migration in
 The backend creates the Neo4j constraints and indexes when it starts
 (`backend/app/db/neo4j.py`). Queries about user data go in `backend/app/repositories/`.
 
+To load demo data (a user with 500 fictional notes and the links between them), run
+`docker compose exec backend python -m app.seed`. The account is `demo@example.com` with
+password `demo-password`, for local development only. Running it again resets that user's notes.
+
 If a port is already in use on your machine, override it in `.env`
 (see the optional port settings in `.env.example`).
 
