@@ -15,7 +15,7 @@ def hash_password(password: str) -> str:
     return _hasher.hash(password)
 
 
-def verify_password(password_hash: str, password: str) -> bool:
+def verify_password(*, password_hash: str, password: str) -> bool:
     """True if `password` matches. Never raises for a wrong password or a malformed hash."""
     try:
         return _hasher.verify(password_hash, password)
@@ -24,5 +24,8 @@ def verify_password(password_hash: str, password: str) -> bool:
 
 
 def needs_rehash(password_hash: str) -> bool:
-    """True if the hash used weaker parameters than the current ones. Rehash on next login."""
+    """True if the hash was made with other parameters than the current ones.
+
+    Only call it after `verify_password` returned True: it raises on a malformed hash.
+    """
     return _hasher.check_needs_rehash(password_hash)

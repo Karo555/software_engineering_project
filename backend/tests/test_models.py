@@ -19,12 +19,13 @@ def ddl(element) -> str:
     return str(element.compile(dialect=postgresql.dialect()))
 
 
-def test_has_the_three_tables():
-    assert set(TABLES) == {"users", "chat_sessions", "chat_messages"}
+def test_has_the_expected_tables():
+    assert set(TABLES) == {"users", "refresh_tokens", "chat_sessions", "chat_messages"}
 
 
 def test_foreign_keys_cascade_on_delete():
     expected = {
+        ("refresh_tokens", "user_id"): "users.id",
         ("chat_sessions", "user_id"): "users.id",
         ("chat_messages", "session_id"): "chat_sessions.id",
     }
@@ -56,7 +57,7 @@ def test_only_optional_columns_are_nullable():
 
 def test_migrations_have_a_single_head():
     config = Config(str(BACKEND_DIR / "alembic.ini"))
-    assert ScriptDirectory.from_config(config).get_heads() == ["0001"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0002"]
 
 
 def test_migration_uses_the_same_constraint_names_as_the_models(monkeypatch, capsys, settings):

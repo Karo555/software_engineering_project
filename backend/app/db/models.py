@@ -1,4 +1,4 @@
-"""PostgreSQL tables (users + chat history), same as in docs/diagrams/data-model.drawio.
+"""PostgreSQL tables (accounts + chat history). Also drawn in docs/diagrams/data-model.drawio.
 
 If you change something here, add a new migration in migrations/versions too.
 """
@@ -62,6 +62,20 @@ class User(Base):
 
 # email unique without case, so Ana@x.com and ana@x.com can't both register
 Index("uq_users_email_lower", func.lower(User.email), unique=True)
+
+
+class RefreshToken(Base):
+    """One per logged-in browser. A row is deleted when its token is used or logged out."""
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)  # SHA-256, as hex
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created_at()
 
 
 class ChatSession(Base):

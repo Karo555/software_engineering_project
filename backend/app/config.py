@@ -40,7 +40,11 @@ class Settings(BaseSettings):
     # Authentication. HS256 needs a long random key.
     jwt_secret: SecretStr = Field(min_length=32)
     jwt_algorithm: Literal["HS256"] = "HS256"
-    access_token_expire_minutes: int = Field(default=60, gt=0)
+    access_token_expire_minutes: int = Field(default=15, gt=0)
+    # A session ends when its refresh token hasn't been used for this long. Default: 7 days.
+    refresh_token_idle_minutes: int = Field(default=10080, gt=0)
+    # Send the refresh cookie over HTTPS only. Off by default, for local development over HTTP.
+    cookie_secure: bool = False
 
     # LLM provider. Optional until the intelligence layer is built (#23, #29).
     llm_provider: Literal["openai", "anthropic"] = "openai"
