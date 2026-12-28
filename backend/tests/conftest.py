@@ -128,3 +128,17 @@ def neo4j_session(neo4j_driver: Driver) -> Iterator[Neo4jSession]:
     with neo4j_driver.session() as session:
         session.run("MATCH (n) DETACH DELETE n").consume()
         yield session
+
+
+@pytest.fixture
+def api_client(
+    app: FastAPI, db_client: TestClient, neo4j_driver: Driver, neo4j_session: Neo4jSession
+) -> TestClient:
+    """Like `db_client`, but Neo4j requests also go to the test database (emptied first)."""
+
+    def get_test_session() -> Iterator[Neo4jSession]:
+        with neo4j_driver.session() as session:
+            yield session
+
+    app.dependency_overrides[neo4j.get_session] = get_test_session
+    return db_client
