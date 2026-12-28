@@ -7,12 +7,15 @@ from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from neo4j import Driver, GraphDatabase
+from neo4j import Session as Neo4jSession
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import neo4j
 from app.db.models import Base
+from app.db.neo4j import create_schema as create_neo4j_schema  # before tests patch it
 from app.db.postgres import get_db
 from app.main import create_app
 
@@ -98,3 +101,30 @@ def db_client(app: FastAPI, postgres_engine: Engine) -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = get_test_db
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture(scope="session")
+def neo4j_driver() -> Iterator[Driver]:
+    """A real Neo4j for tests that need one, from `TEST_NEO4J_URI`.
+
+    Skipped when it isn't set. Use a throwaway database: every test deletes all nodes.
+    The password comes from `TEST_NEO4J_PASSWORD`; the user is `neo4j`. Locally, for example:
+
+        docker run --rm -d -p 127.0.0.1:17687:7687 -e NEO4J_AUTH=neo4j/test-password neo4j:5.26
+        TEST_NEO4J_URI=bolt://127.0.0.1:17687 TEST_NEO4J_PASSWORD=test-password pytest
+    """
+    uri = os.environ.get("TEST_NEO4J_URI")
+    if not uri:
+        pytest.skip("TEST_NEO4J_URI is not set")
+    driver = GraphDatabase.driver(uri, auth=("neo4j", os.environ.get("TEST_NEO4J_PASSWORD", "")))
+    create_neo4j_schema(driver)  # the real constraints and indexes
+    yield driver
+    driver.close()
+
+
+@pytest.fixture
+def neo4j_session(neo4j_driver: Driver) -> Iterator[Neo4jSession]:
+    """A Neo4j session on an empty database."""
+    with neo4j_driver.session() as session:
+        session.run("MATCH (n) DETACH DELETE n").consume()
+        yield session
