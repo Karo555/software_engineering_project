@@ -56,3 +56,36 @@ npm run api:check
 
 `build` runs TypeScript checks before Vite. `api:check` regenerates the schema and
 fails if the committed types are out of date.
+
+## App layout (#25)
+
+The persistent sidebar, blue accents, breadcrumb header and light workspace follow
+[the approved wireframes attached to #13](https://github.com/Karo555/software_engineering_project/issues/13#issuecomment-7098236657).
+Routes are `/notes`, `/notes/new`, `/graph` and `/chat`; `/` redirects to notes.
+The sidebar becomes bottom navigation below 640 px. At tablet widths the graph
+preview and conversation list stack to avoid horizontal scrolling.
+
+Use Tab / Shift+Tab and Enter to navigate. A skip link leads to the main content;
+changing routes focuses the main region and updates the document title. The active
+link is exposed with `aria-current="page"`. Unknown URLs offer a return link.
+
+This issue implements the shared shell and page containers, not fake patient or
+note data. The pages explicitly show unavailable states until their features land:
+notes/editor (#27), graph (#35), chat (#39), and authentication (#26). Search,
+account controls and dark mode from the larger mockups are not part of this shell.
+
+### Accessibility and review checks
+
+The root redirect runs before the layout mounts, so entering `/` leaves the first
+Tab stop on the skip link. Later route changes focus the main region with a visible
+focus indicator. Titles, breadcrumbs and sidebar selection use the same matched
+route metadata; an unknown URL such as `/notes/abc` has no selected sidebar item.
+The breadcrumb is a separate named navigation landmark.
+
+The shell intentionally uses system fonts and custom CSS for its components;
+Tailwind remains configured for later features. Mobile navigation retains the DOM
+order: brand, New note, navigation, then page content. No positive tabindex or CSS
+reordering changes the keyboard sequence.
+
+Review screenshots and manual regression steps are in
+[the layout review guide](../docs/screenshots/README.md).

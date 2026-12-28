@@ -1,26 +1,11 @@
-import { Link, Route, Routes } from "react-router-dom";
+import { Navigate, useRoutes } from "react-router-dom";
+import { AppLayout } from "./components/AppLayout";
+import { workspaceRoutes } from "./workspaceRoutes";
 
 export function App() {
-  return (
-    <Routes>
-      <Route
-        path="/"
-        element={
-          <main className="p-8">
-            <h1 className="text-3xl font-semibold">Nodebook</h1>
-            <p>Your private space for connected notes.</p>
-          </main>
-        }
-      />
-      <Route
-        path="*"
-        element={
-          <main className="p-8">
-            <h1>Page not found</h1>
-            <Link to="/">Back to Nodebook</Link>
-          </main>
-        }
-      />
-    </Routes>
-  );
+  return useRoutes([
+    // Mount the layout only after the initial redirect, preserving the first Tab stop.
+    { path: "/", element: <Navigate to="/notes" replace /> },
+    { element: <AppLayout />, children: workspaceRoutes },
+  ]);
 }
