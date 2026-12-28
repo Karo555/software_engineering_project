@@ -1,10 +1,43 @@
-"""Neo4j driver. The connection layer, constraints and vector index come in #18."""
+"""Neo4j connection: the driver, sessions and the database schema.
 
-from neo4j import Driver, GraphDatabase
+The nodes and their properties are drawn in docs/diagrams/data-model.drawio.
+"""
+
+from collections.abc import Iterator
+
+from fastapi import Request
+from neo4j import Driver, GraphDatabase, Session
 
 from app.config import Settings
 
 TIMEOUT_SECONDS = 3
+
+# Length of a note's embedding. 384 is what the small sentence-transformers models
+# (such as all-MiniLM-L6-v2) produce.
+EMBEDDING_DIMENSIONS = 384
+VECTOR_INDEX_NAME = "note_embedding"
+
+# `IF NOT EXISTS` makes these safe to run on every start-up. It also means that editing a
+# statement doesn't change an existing database: drop the old constraint or index first.
+SCHEMA_STATEMENTS = [
+    "CREATE CONSTRAINT note_id_unique IF NOT EXISTS FOR (n:Note) REQUIRE n.id IS UNIQUE",
+    "CREATE CONSTRAINT concept_id_unique IF NOT EXISTS FOR (c:Concept) REQUIRE c.id IS UNIQUE",
+    # Each user has their own concepts, so a name only has to be unique per user.
+    """
+    CREATE CONSTRAINT concept_user_name_unique IF NOT EXISTS
+    FOR (c:Concept) REQUIRE (c.user_id, c.normalized_name) IS UNIQUE
+    """,
+    # Almost every query filters notes by user.
+    "CREATE INDEX note_user_id IF NOT EXISTS FOR (n:Note) ON (n.user_id)",
+    f"""
+    CREATE VECTOR INDEX {VECTOR_INDEX_NAME} IF NOT EXISTS
+    FOR (n:Note) ON n.embedding
+    OPTIONS {{indexConfig: {{
+        `vector.dimensions`: {EMBEDDING_DIMENSIONS},
+        `vector.similarity_function`: 'cosine'
+    }}}}
+    """,
+]
 
 
 def create_driver(settings: Settings) -> Driver:
@@ -15,6 +48,19 @@ def create_driver(settings: Settings) -> Driver:
         connection_timeout=TIMEOUT_SECONDS,
         connection_acquisition_timeout=TIMEOUT_SECONDS,
     )
+
+
+def create_schema(driver: Driver) -> None:
+    """Create the constraints and indexes that don't exist yet. Raises if Neo4j is down."""
+    with driver.session() as session:
+        for statement in SCHEMA_STATEMENTS:
+            session.run(statement).consume()
+
+
+def get_session(request: Request) -> Iterator[Session]:
+    """FastAPI dependency: one session per request, closed when the request is done."""
+    with request.app.state.neo4j.session() as session:
+        yield session
 
 
 def ping(driver: Driver) -> None:

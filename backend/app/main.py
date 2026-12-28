@@ -27,6 +27,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.neo4j = neo4j.create_driver(settings)
         app.state.postgres = postgres.create_db_engine(settings)
         try:
+            # Fails the start-up if Neo4j is unreachable: without the constraints, duplicate
+            # data could be written. Docker Compose waits for Neo4j to be healthy first.
+            neo4j.create_schema(app.state.neo4j)
             yield
         finally:
             app.state.neo4j.close()
