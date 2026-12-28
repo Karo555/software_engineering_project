@@ -102,10 +102,18 @@ def refresh(
     refresh_token: RefreshCookie = None,
 ) -> Token:
     """Swaps the refresh-token cookie for a new one, and returns a new access token."""
+    settings = request.app.state.settings
     user_id = use_refresh_token(db, refresh_token) if refresh_token else None
     if user_id is None:
-        raise ApiError(401, "unauthorized", "Your session has expired. Please log in again.")
-    return _start_session(request.app.state.settings, response, db, user_id)
+        # Clear the cookie, so the browser stops sending a token that can't work. It goes on
+        # the error itself: the error handler builds a new response, without `response`.
+        raise ApiError(
+            401,
+            "unauthorized",
+            "Your session has expired. Please log in again.",
+            headers={"Set-Cookie": _clear_cookie_header(settings)},
+        )
+    return _start_session(settings, response, db, user_id)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Log out")
@@ -119,13 +127,23 @@ def logout(
     if refresh_token:
         revoke_refresh_token(db, refresh_token)
         db.commit()
+    response.headers["Set-Cookie"] = _clear_cookie_header(request.app.state.settings)
+
+
+def _clear_cookie_header(settings: Settings) -> str:
+    """The Set-Cookie value that deletes the refresh cookie.
+
+    Same path and flags as when it was set, or the browser keeps it.
+    """
+    response = Response()
     response.delete_cookie(
         REFRESH_COOKIE,
         path=COOKIE_PATH,
-        secure=request.app.state.settings.cookie_secure,
+        secure=settings.cookie_secure,
         httponly=True,
         samesite="lax",
     )
+    return response.headers["set-cookie"]
 
 
 def _start_session(

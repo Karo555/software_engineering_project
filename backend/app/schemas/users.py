@@ -14,9 +14,10 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    # No length rules on the password: a wrong one gets the same 401 whatever its length.
     email: EmailStr
-    password: str
+    # No minimum: a too-short password just gets the usual 401. The maximum matches
+    # registration, so no stored password is longer, and it caps the hashing work.
+    password: str = Field(max_length=128)
 
 
 class Token(BaseModel):

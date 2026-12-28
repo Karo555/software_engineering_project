@@ -191,7 +191,9 @@ user out.
 - Add `suggestion_status : pending | ready | failed` to `Note`.
 - Add `content_version : int` to `Note`, starting at 1.
 - Add a `refresh_tokens` table: `id`, `user_id` (FK → `users`, on delete cascade), `token_hash`
-  (unique), `created_at`, `last_used_at`, `revoked_at` (nullable).
+  (unique), `expires_at`, `created_at`. Built in #20 (migration `0002`); the diagram still needs it.
+  A refresh or logout deletes the row rather than marking it revoked, and every refresh moves
+  `expires_at` forward, which is how the idle timeout works.
 
 **Link prompt (`backend/app/prompts/prompt_links.py`):** the team agreed to keep all five link types
 from section 4 of the spec, so the prompt should ask for `related`, `supports`, `contradicts`,

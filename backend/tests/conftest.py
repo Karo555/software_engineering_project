@@ -35,6 +35,8 @@ def settings() -> Settings:
         neo4j_password="neo4j-password",
         jwt_secret="x" * 32,
         cors_origins=FRONTEND_ORIGIN,
+        # TestClient talks plain HTTP, and httpx doesn't send a Secure cookie over HTTP.
+        cookie_secure=False,
     )
 
 

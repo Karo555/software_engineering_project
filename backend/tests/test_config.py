@@ -96,3 +96,10 @@ def test_secrets_are_masked(env: pytest.MonkeyPatch) -> None:
 def test_cors_origin_list(env: pytest.MonkeyPatch) -> None:
     env.setenv("CORS_ORIGINS", "http://localhost:5173, https://nodebook.example ")
     assert Settings().cors_origin_list == ["http://localhost:5173", "https://nodebook.example"]
+
+
+def test_refresh_cookie_is_secure_by_default(env: pytest.MonkeyPatch) -> None:
+    # A deployment must opt out of HTTPS-only cookies, not opt in.
+    assert Settings().cookie_secure is True
+    env.setenv("COOKIE_SECURE", "false")
+    assert Settings().cookie_secure is False

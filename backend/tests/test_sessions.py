@@ -80,6 +80,14 @@ def test_refresh_without_a_cookie_returns_401(client: TestClient) -> None:
     assert_session_over(client.post(REFRESH))
 
 
+def test_login_password_over_128_characters_is_rejected(client: TestClient) -> None:
+    # No account can have one, since registration caps passwords at 128.
+    response = client.post(LOGIN, json={"email": EMAIL, "password": "x" * 129})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["details"][0]["field"] == "body.password"
+
+
 def test_logout_without_a_session_still_clears_the_cookie(client: TestClient) -> None:
     response = client.post(LOGOUT)
 
@@ -222,6 +230,42 @@ def test_refreshing_restarts_the_inactivity_period(
 
 def test_unknown_refresh_token_is_rejected(db_client: TestClient) -> None:
     assert_session_over(send(db_client, REFRESH, "made-up"))
+
+
+@pytest.mark.usefixtures("user_id")
+def test_failed_refresh_clears_the_cookie(db_client: TestClient, postgres_engine: Engine) -> None:
+    log_in(db_client)
+    expire_tokens(postgres_engine)
+
+    response = db_client.post(REFRESH)
+
+    assert_session_over(response)
+    # Same path as when it was set, or the browser would keep the dead token.
+    assert cookie_attributes(response) >= {"max-age=0", "path=/api/v1/auth", "httponly"}
+    assert COOKIE not in db_client.cookies
+
+
+def test_refreshed_token_belongs_to_the_right_user(
+    db_client: TestClient, settings: Settings
+) -> None:
+    ids = {}
+    for email in ("ana@example.com", "ben@example.com"):
+        response = db_client.post(
+            "/api/v1/auth/register", json={"email": email, "password": PASSWORD}
+        )
+        ids[email] = response.json()["id"]
+    ana_token = log_in(db_client, "ana@example.com").cookies[COOKIE]
+    log_in(db_client, "ben@example.com")  # Ben's session exists too
+
+    response = send(db_client, REFRESH, ana_token)
+
+    assert response.status_code == 200
+    claims = jwt.decode(
+        response.json()["access_token"],
+        settings.jwt_secret.get_secret_value(),
+        algorithms=["HS256"],
+    )
+    assert claims["sub"] == ids["ana@example.com"]
 
 
 @pytest.mark.usefixtures("user_id")

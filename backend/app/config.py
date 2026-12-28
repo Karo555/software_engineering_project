@@ -43,8 +43,9 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=15, gt=0)
     # A session ends when its refresh token hasn't been used for this long. Default: 7 days.
     refresh_token_idle_minutes: int = Field(default=10080, gt=0)
-    # Send the refresh cookie over HTTPS only. Off by default, for local development over HTTP.
-    cookie_secure: bool = False
+    # Send the refresh cookie over HTTPS only. On by default, so a deployment is safe unless it
+    # opts out; Docker Compose turns it off, because http://localhost has no HTTPS.
+    cookie_secure: bool = True
 
     # LLM provider. Optional until the intelligence layer is built (#23, #29).
     llm_provider: Literal["openai", "anthropic"] = "openai"
