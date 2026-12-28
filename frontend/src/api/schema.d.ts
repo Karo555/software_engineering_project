@@ -986,7 +986,27 @@ export interface operations {
           "application/json": components["schemas"]["Token"];
         };
       };
-      401: components["responses"]["Unauthorized"];
+      /**
+       * @description The session is over. The cookie is cleared, so the browser stops sending a
+       *     token that can't work.
+       */
+      401: {
+        headers: {
+          "Set-Cookie": components["headers"]["ClearRefreshCookie"];
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "unauthorized",
+           *         "message": "Your session has expired. Please log in again."
+           *       }
+           *     }
+           */
+          "application/json": components["schemas"]["Error"];
+        };
+      };
       500: components["responses"]["InternalError"];
     };
   };
