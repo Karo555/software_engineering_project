@@ -84,7 +84,7 @@ def test_register_creates_the_user(db_client: TestClient, postgres_engine: Engin
         user = session.scalars(select(models.User)).one()
     assert str(user.id) == body["id"]
     assert user.password_hash.startswith("$argon2id$")
-    assert verify_password(user.password_hash, "long enough")
+    assert verify_password(password_hash=user.password_hash, password="long enough")
 
 
 def test_display_name_is_optional(db_client: TestClient) -> None:
@@ -122,4 +122,4 @@ def test_duplicate_does_not_change_the_existing_account(
 
     with Session(postgres_engine) as session:
         (user,) = session.scalars(select(models.User)).all()
-    assert verify_password(user.password_hash, "original password")
+    assert verify_password(password_hash=user.password_hash, password="original password")
