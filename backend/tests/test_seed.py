@@ -81,7 +81,7 @@ def test_seeding_the_user_twice_creates_one_account(postgres_engine, no_demo_use
 
     with Session(postgres_engine) as session:
         user = session.get(User, seed.DEMO_USER_ID)
-        assert verify_password(user.password_hash, seed.DEMO_PASSWORD)
+        assert verify_password(password_hash=user.password_hash, password=seed.DEMO_PASSWORD)
 
 
 def test_an_account_registered_by_hand_is_left_alone(postgres_engine, no_demo_user):
