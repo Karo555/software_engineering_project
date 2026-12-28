@@ -32,6 +32,20 @@ def create_access_token(user_id: uuid.UUID, settings: Settings) -> str:
     )
 
 
+def decode_access_token(token: str, settings: Settings) -> uuid.UUID | None:
+    """The user id from a valid access token, or None if it's expired, forged or malformed."""
+    try:
+        claims = jwt.decode(
+            token,
+            settings.jwt_secret.get_secret_value(),
+            algorithms=[settings.jwt_algorithm],  # never trust the token's own "alg"
+            options={"require": ["exp", "iat", "sub"]},
+        )
+        return uuid.UUID(claims["sub"])
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        return None
+
+
 def create_refresh_token(db: Session, user_id: uuid.UUID, settings: Settings) -> str:
     """Store a new refresh token and return it. Also deletes the user's expired ones."""
     now = datetime.now(UTC)

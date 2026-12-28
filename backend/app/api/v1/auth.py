@@ -1,4 +1,4 @@
-"""`/api/v1/auth`: registration, login, refresh and logout. `/me` comes in #21."""
+"""`/api/v1/auth`: registration, login, refresh, logout and the current user."""
 
 import uuid
 from typing import Annotated
@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth.dependencies import CurrentUser
 from app.auth.passwords import hash_password, needs_rehash, verify_password
 from app.auth.tokens import (
     create_access_token,
@@ -128,6 +129,15 @@ def logout(
         revoke_refresh_token(db, refresh_token)
         db.commit()
     response.headers["Set-Cookie"] = _clear_cookie_header(request.app.state.settings)
+
+
+@router.get(
+    "/me",
+    summary="Get the logged-in user",
+    responses={401: {"description": "Missing, invalid or expired access token"}},
+)
+def me(user: CurrentUser) -> User:
+    return User.model_validate(user)
 
 
 def _clear_cookie_header(settings: Settings) -> str:
