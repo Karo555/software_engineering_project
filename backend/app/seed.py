@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID, uuid5
 
-from neo4j import Driver, ManagedTransaction
+from neo4j import Driver
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from app.auth.passwords import hash_password
 from app.config import get_settings
 from app.db import neo4j, postgres
 from app.db.models import User
+from app.repositories.seed import replace_demo_graph
 
 DEMO_EMAIL = "demo@example.com"
 DEMO_PASSWORD = "demo-password"
@@ -53,7 +54,7 @@ TOPICS = {
         [
             "Planted {s} on the balcony today. The pot gets about six hours of sun.",
             "The {s} looked dry this morning, so I moved watering to the evening.",
-            "Read that {s} grows better in loose soil. Mixed some sand into the pot.",
+            "Read that growing {s} works better in loose soil. Mixed some sand into the pot.",
             "Compared two pots of {s}: the one with compost is clearly taller.",
             "Garden summary for {s}: loose soil, compost and evening watering worked best.",
         ],
@@ -335,37 +336,12 @@ def seed_user(engine: Engine) -> UUID:
     return DEMO_USER_ID
 
 
-def _replace_graph(
-    tx: ManagedTransaction,
-    user_id: str,
-    notes: list[dict[str, Any]],
-    links: list[dict[str, Any]],
-) -> None:
-    tx.run("MATCH (n:Note {user_id: $user_id}) DETACH DELETE n", user_id=user_id).consume()
-    tx.run(
-        "UNWIND $notes AS note CREATE (n:Note {user_id: $user_id}) SET n += note",
-        user_id=user_id,
-        notes=notes,
-    ).consume()
-    tx.run(
-        """
-        UNWIND $links AS link
-        MATCH (source:Note {id: link.source, user_id: $user_id})
-        MATCH (target:Note {id: link.target, user_id: $user_id})
-        CREATE (source)-[r:LINKED_TO]->(target)
-        SET r = link.properties
-        """,
-        user_id=user_id,
-        links=links,
-    ).consume()
-
-
 def seed_graph(driver: Driver, user_id: UUID) -> tuple[int, int]:
     """Replace the user's notes and links with the dataset. All or nothing: one transaction."""
     notes = build_notes()
     links = build_links(notes)
     with driver.session() as session:
-        session.execute_write(_replace_graph, str(user_id), notes, links)
+        session.execute_write(replace_demo_graph, str(user_id), notes, links)
     return len(notes), len(links)
 
 

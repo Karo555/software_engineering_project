@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app import seed
 from app.auth.passwords import verify_password
 from app.db.models import User
+from app.repositories.seed import replace_demo_graph
 
 
 @pytest.fixture
@@ -67,7 +68,7 @@ def test_links_follow_the_api_contract():
 def test_every_graph_query_is_limited_to_the_demo_user():
     tx = MagicMock()
 
-    seed._replace_graph(tx, "user-1", [], [])
+    replace_demo_graph(tx, "user-1", [], [])
 
     assert tx.run.call_count == 3
     for call in tx.run.call_args_list:
