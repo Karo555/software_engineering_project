@@ -1,5 +1,5 @@
 """Note and link bodies, matching `NoteCreate`, `NoteUpdate`, `Note`, `NoteDetail`, `NoteList`,
-`Link`, `LinkList` and `NoteSuggestions` in docs/api/openapi.yaml."""
+`Link`, `LinkList`, `NoteSuggestions`, `Graph` and `GraphEdge` in docs/api/openapi.yaml."""
 
 import uuid
 from datetime import date, datetime
@@ -87,3 +87,16 @@ class LinkList(BaseModel):
 class NoteSuggestions(BaseModel):
     status: Literal["pending", "ready", "failed"]  # the note's suggestion_status
     items: list[Link] = Field(max_length=5)  # suggested links whose source is this note
+
+
+class GraphEdge(BaseModel):
+    id: uuid.UUID
+    source: uuid.UUID  # note ids, both present in Graph.nodes
+    target: uuid.UUID
+    type: Literal["related", "supports", "contradicts", "extends", "example_of"]
+    score: float = Field(ge=0, le=1)
+
+
+class Graph(BaseModel):
+    nodes: list[NoteSummary]
+    edges: list[GraphEdge]  # accepted links only
