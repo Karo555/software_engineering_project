@@ -109,7 +109,8 @@ def linked_note_ids(session: Session, user_id: UUID, note_id: UUID) -> set[UUID]
     """
     records = session.run(
         """
-        MATCH (:Note {id: $note_id, user_id: $user_id})-[:LINKED_TO]-(other:Note {user_id: $user_id})
+        MATCH (:Note {id: $note_id, user_id: $user_id})-[:LINKED_TO]-
+              (other:Note {user_id: $user_id})
         RETURN DISTINCT other.id AS id
         """,
         note_id=str(note_id),
