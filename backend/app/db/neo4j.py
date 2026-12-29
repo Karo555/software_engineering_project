@@ -4,6 +4,7 @@ The nodes and their properties are drawn in docs/diagrams/data-model.drawio.
 """
 
 from collections.abc import Iterator
+from typing import Any
 
 from fastapi import Request
 from neo4j import Driver, GraphDatabase, Session
@@ -69,3 +70,13 @@ def ping(driver: Driver) -> None:
     # down, which would make the health check hang instead of reporting "down".
     with driver.session() as session:
         session.run("RETURN 1").consume()
+
+
+def to_python(value: Any) -> Any:
+    """Convert Neo4j's date and time types to Python's, inside dicts and lists too."""
+    if isinstance(value, dict):
+        return {key: to_python(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [to_python(item) for item in value]
+    to_native = getattr(value, "to_native", None)
+    return to_native() if callable(to_native) else value
