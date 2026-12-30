@@ -3,23 +3,33 @@ in docs/api/openapi.yaml."""
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, model_validator
 
 Content = Annotated[str, StringConstraints(min_length=1, max_length=20000)]
+
+
+def _date_text_only(value: Any) -> Any:
+    # Pydantic would otherwise read a number as a Unix timestamp, so 0 became 1970-01-01.
+    if value is not None and not isinstance(value, (str, date)):
+        raise ValueError("Use a YYYY-MM-DD date.")
+    return value
+
+
+EntryDate = Annotated[date, BeforeValidator(_date_text_only)]
 
 
 class NoteCreate(BaseModel):
     content: Content
     # Always sent by the client: the server runs in UTC, so its "today" is wrong for part of
     # every day in the user's time zone.
-    entry_date: date
+    entry_date: EntryDate
 
 
 class NoteUpdate(BaseModel):
     content: Content | None = None
-    entry_date: date | None = None
+    entry_date: EntryDate | None = None
 
     @model_validator(mode="after")
     def check_fields(self) -> Self:

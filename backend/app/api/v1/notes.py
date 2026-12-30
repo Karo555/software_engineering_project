@@ -39,7 +39,8 @@ def list_notes(
         date | None, Query(alias="to", description="Latest entry date to include")
     ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    # The cap keeps huge numbers from overflowing the Neo4j driver, which would be a 500.
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> NoteList:
     items, total = repo.list_notes(
         db, user.id, date_from=date_from, date_to=date_to, limit=limit, offset=offset

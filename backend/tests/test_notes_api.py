@@ -4,6 +4,7 @@ That every route needs a token is checked for all routes in test_auth_dependency
 """
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import pytest
@@ -99,6 +100,8 @@ def test_created_note_is_stored_under_the_user(
         ({"content": "hello"}, "body.entry_date"),
         ({"content": "hello", "entry_date": "20 December"}, "body.entry_date"),
         ({"content": "hello", "entry_date": "2026-02-30"}, "body.entry_date"),
+        ({"content": "hello", "entry_date": 0}, "body.entry_date"),  # not a timestamp
+        ({"content": "hello", "entry_date": 1766000000}, "body.entry_date"),
     ],
 )
 def test_invalid_note_is_rejected(
@@ -145,7 +148,14 @@ def test_list_pages_with_limit_and_offset(api_client: TestClient, ana: dict[str,
 
 
 @pytest.mark.parametrize(
-    "params", [{"limit": 0}, {"limit": 101}, {"offset": -1}, {"from": "yesterday"}]
+    "params",
+    [
+        {"limit": 0},
+        {"limit": 101},
+        {"offset": -1},
+        {"offset": 2**63},  # would overflow the Neo4j driver
+        {"from": "yesterday"},
+    ],
 )
 def test_list_rejects_invalid_parameters(
     api_client: TestClient, ana: dict[str, str], params: dict
@@ -305,7 +315,15 @@ def test_saving_the_same_content_is_not_a_change(
 
 
 @pytest.mark.parametrize(
-    "body", [{}, {"content": None}, {"entry_date": None}, {"content": ""}, {"entry_date": "x"}]
+    "body",
+    [
+        {},
+        {"content": None},
+        {"entry_date": None},
+        {"content": ""},
+        {"entry_date": "x"},
+        {"entry_date": 0},
+    ],
 )
 def test_invalid_edit_is_rejected(api_client: TestClient, ana: dict[str, str], body: dict) -> None:
     note = create(api_client, ana, "hello", "2026-12-20")
@@ -314,6 +332,35 @@ def test_invalid_edit_is_rejected(api_client: TestClient, ana: dict[str, str], b
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_overlapping_edits_never_share_a_version_with_different_content(
+    api_client: TestClient, ana: dict[str, str]
+) -> None:
+    """Each content version must name exactly one content, or a suggestion job started for one
+    text could write its results against another (#30). Saves are sent at the same time, so
+    without the note being locked before the comparison some of them read stale content."""
+    note = create(api_client, ana, "old", "2026-12-20")
+    contents = ["NEW", "old"] * 10
+
+    with ThreadPoolExecutor(len(contents)) as pool:
+        responses = list(
+            pool.map(
+                lambda content: api_client.patch(
+                    f"{NOTES}/{note['id']}", json={"content": content}, headers=ana
+                ),
+                contents,
+            )
+        )
+
+    seen: dict[int, set[str]] = {}
+    for response in responses:
+        assert response.status_code == 200, response.text
+        body = response.json()
+        seen.setdefault(body["content_version"], set()).add(body["content"])
+    assert all(len(texts) == 1 for texts in seen.values()), seen
+    final = api_client.get(f"{NOTES}/{note['id']}", headers=ana).json()
+    assert seen[final["content_version"]] == {final["content"]}
 
 
 # ------------------------------------------------------------------- delete

@@ -124,6 +124,9 @@ def update_note(
     record = session.run(
         f"""
         MATCH (n:Note {{id: $note_id, user_id: $user_id}})
+        // Writing first locks the note, so the comparison below sees the content left by any
+        // save that was running at the same time, and the version can't be bumped from stale data.
+        SET n.updated_at = datetime()
         WITH n, ($content IS NOT NULL AND $content <> n.content) AS content_changed
         CALL (n, content_changed) {{
             WITH n WHERE content_changed
@@ -136,8 +139,7 @@ def update_note(
                 + CASE WHEN content_changed THEN 1 ELSE 0 END,
             n.suggestion_status = CASE WHEN content_changed
                 THEN 'pending' ELSE n.suggestion_status END,
-            n.embedding = CASE WHEN content_changed THEN null ELSE n.embedding END,
-            n.updated_at = datetime()
+            n.embedding = CASE WHEN content_changed THEN null ELSE n.embedding END
         RETURN {_NOTE} AS note
         """,
         note_id=str(note_id),
