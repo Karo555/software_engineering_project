@@ -172,7 +172,9 @@ def test_queue_pages_with_limit_and_offset(
     assert body["total"] == 3
 
 
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
+@pytest.mark.parametrize(
+    "params", [{"limit": 0}, {"limit": 101}, {"offset": -1}, {"offset": 2**63}]
+)
 def test_queue_rejects_invalid_paging(
     api_client: TestClient, ana: dict[str, str], params: dict
 ) -> None:

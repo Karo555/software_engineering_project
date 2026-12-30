@@ -45,7 +45,7 @@ def list_suggestions(
     user: CurrentUser,
     db: Neo4j,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,  # see GET /notes
 ) -> LinkList:
     items, total = repo.list_suggestions(db, user.id, limit=limit, offset=offset)
     return LinkList(items=[Link.model_validate(item) for item in items], total=total)
