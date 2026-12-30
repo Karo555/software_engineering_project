@@ -159,6 +159,18 @@ in #16.
 | 500 | `internal_error` | Anything unexpected. No internal details are included. |
 | 503 | `llm_unavailable` | The LLM failed or timed out while answering a question |
 
+**Rate limits so far** (`backend/app/rate_limit.py`). They are checked before the password is
+hashed or verified, and refused requests don't count:
+
+| Endpoint | Limit |
+| --- | --- |
+| `POST /auth/register` | 20 per hour per IP address |
+| `POST /auth/login` | 30 per 5 minutes per IP address, and 10 per 15 minutes per email |
+
+Account deletion, note creation and editing, and chat get theirs with #41, #30 and #38. The counts
+are kept in memory, which suits the single backend process; several processes would need a shared
+store such as Redis.
+
 Only a 401 with `unauthorized` means the session may have expired. A wrong password never logs the
 user out.
 

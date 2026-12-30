@@ -20,6 +20,7 @@ from app.config import Settings
 from app.db import models
 from app.db.postgres import get_db
 from app.errors import ApiError
+from app.rate_limit import LOGIN_PER_EMAIL, LOGIN_PER_IP, REGISTER_PER_IP, client_ip, enforce
 from app.schemas.users import LoginRequest, RegisterRequest, Token, User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -34,6 +35,11 @@ COOKIE_PATH = "/api/v1/auth"  # the browser sends the cookie only to these endpo
 # Otherwise the response time would reveal which emails are registered.
 _DUMMY_HASH = hash_password("not a real password")
 
+_RATE_LIMITED = {
+    "description": "Too many attempts. Retry after the seconds in `Retry-After`.",
+    "headers": {"Retry-After": {"schema": {"type": "integer"}}},
+}
+
 RefreshCookie = Annotated[str | None, Cookie(alias=REFRESH_COOKIE)]
 
 
@@ -41,10 +47,17 @@ RefreshCookie = Annotated[str | None, Cookie(alias=REFRESH_COOKIE)]
     "/register",
     status_code=status.HTTP_201_CREATED,
     summary="Create an account",
-    responses={409: {"description": "An account with this email already exists"}},
+    responses={
+        409: {"description": "An account with this email already exists"},
+        429: _RATE_LIMITED,
+    },
 )
-def register(body: RegisterRequest, db: Annotated[Session, Depends(get_db)]) -> User:
+def register(
+    body: RegisterRequest, request: Request, db: Annotated[Session, Depends(get_db)]
+) -> User:
     """Create an account. The user still has to log in."""
+    # Before hashing, which is the expensive part.
+    enforce(request, (f"register:ip:{client_ip(request)}", REGISTER_PER_IP))
     user = models.User(
         email=body.email,
         password_hash=hash_password(body.password),
@@ -68,7 +81,7 @@ def register(body: RegisterRequest, db: Annotated[Session, Depends(get_db)]) -> 
 @router.post(
     "/login",
     summary="Log in and start a session",
-    responses={401: {"description": "Unknown email or wrong password"}},
+    responses={401: {"description": "Unknown email or wrong password"}, 429: _RATE_LIMITED},
 )
 def login(
     body: LoginRequest,
@@ -77,6 +90,13 @@ def login(
     db: Annotated[Session, Depends(get_db)],
 ) -> Token:
     """Returns an access token and sets the refresh-token cookie."""
+    # Before the password check: per IP against floods, per email against guessing one
+    # account's password from many addresses. Lowercased like the lookup below.
+    enforce(
+        request,
+        (f"login:ip:{client_ip(request)}", LOGIN_PER_IP),
+        (f"login:email:{body.email.lower()}", LOGIN_PER_EMAIL),
+    )
     # lower(email) matches the unique index, so the case typed at login doesn't matter.
     user = db.scalar(
         select(models.User).where(func.lower(models.User.email) == func.lower(body.email))
