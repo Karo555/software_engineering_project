@@ -49,7 +49,7 @@ def test_user_cannot_read_another_users_note(neo4j_session: Session, bens_note: 
 
 
 def test_user_cannot_edit_another_users_note(neo4j_session: Session, bens_note: uuid.UUID) -> None:
-    assert notes.update_note_content(neo4j_session, ANA, bens_note, "changed by Ana") is None
+    assert notes.update_note(neo4j_session, ANA, bens_note, content="changed by Ana") is None
 
     assert stored_content(neo4j_session, bens_note) == "Ben's private note"
 
@@ -85,7 +85,7 @@ def test_user_can_read_edit_and_delete_their_own_note(
 
     assert notes.get_note(neo4j_session, ANA, anas_note)["content"] == "Ana's note"
 
-    updated = notes.update_note_content(neo4j_session, ANA, anas_note, "Ana's edited note")
+    updated = notes.update_note(neo4j_session, ANA, anas_note, content="Ana's edited note")
     assert updated["content"] == "Ana's edited note"
 
     assert notes.delete_note(neo4j_session, ANA, anas_note) is True
@@ -96,7 +96,7 @@ def test_user_can_read_edit_and_delete_their_own_note(
 def test_editing_content_bumps_the_content_version(neo4j_session: Session) -> None:
     note_id = create_note(neo4j_session, ANA, "first")
 
-    notes.update_note_content(neo4j_session, ANA, note_id, "second")
+    notes.update_note(neo4j_session, ANA, note_id, content="second")
 
     record = neo4j_session.run(
         "MATCH (n:Note {id: $id}) RETURN n.content_version AS v", id=str(note_id)
