@@ -13,6 +13,8 @@ from uuid import UUID, uuid4
 
 from neo4j import Session
 
+from app.db.neo4j import to_python, write_one
+
 # The properties returned for a note, as in the `Note` schema of docs/api/openapi.yaml.
 _NOTE = """n {
     .id, .content, .entry_date, .suggestion_status, .content_version, .created_at, .updated_at
@@ -20,6 +22,13 @@ _NOTE = """n {
 
 # A short reference to a note, as in the `NoteSummary` schema.
 _SUMMARY = "{{id: {0}.id, entry_date: {0}.entry_date, preview: left({0}.content, 140)}}"
+
+# A LINKED_TO relationship `r` from `source` to `target`, as in the `Link` schema.
+LINK = f"""r {{
+    .id, .status, .type, .score, .reason, .origin, .created_at, .decided_at,
+    source: {_SUMMARY.format("source")},
+    target: {_SUMMARY.format("target")}
+}}"""
 
 
 def create_note(session: Session, user_id: UUID, content: str, entry_date: date) -> dict[str, Any]:
@@ -38,7 +47,7 @@ def create_note(session: Session, user_id: UUID, content: str, entry_date: date)
         content=content,
         entry_date=entry_date,
     ).single()
-    return _native(record["note"])
+    return to_python(record["note"])
 
 
 def list_notes(
@@ -69,7 +78,7 @@ def list_notes(
         offset=offset,
         limit=limit,
     )
-    return [_native(record["note"]) for record in records], total
+    return [to_python(record["note"]) for record in records], total
 
 
 def get_note(session: Session, user_id: UUID, note_id: UUID) -> dict[str, Any] | None:
@@ -82,7 +91,7 @@ def get_note(session: Session, user_id: UUID, note_id: UUID) -> dict[str, Any] |
         note_id=str(note_id),
         user_id=str(user_id),
     ).single()
-    return _native(record["note"]) if record else None
+    return to_python(record["note"]) if record else None
 
 
 def get_accepted_links(session: Session, user_id: UUID, note_id: UUID) -> list[dict[str, Any]]:
@@ -91,17 +100,13 @@ def get_accepted_links(session: Session, user_id: UUID, note_id: UUID) -> list[d
         f"""
         MATCH (n:Note {{id: $note_id, user_id: $user_id}})-[r:LINKED_TO {{status: 'accepted'}}]-()
         MATCH (source:Note {{user_id: $user_id}})-[r]->(target:Note {{user_id: $user_id}})
-        RETURN r {{
-            .id, .status, .type, .score, .reason, .origin, .created_at, .decided_at,
-            source: {_SUMMARY.format("source")},
-            target: {_SUMMARY.format("target")}
-        }} AS link
+        RETURN {LINK} AS link
         ORDER BY r.decided_at DESC, r.id
         """,
         note_id=str(note_id),
         user_id=str(user_id),
     )
-    return [_native(record["link"]) for record in records]
+    return [to_python(record["link"]) for record in records]
 
 
 def update_note(
@@ -121,7 +126,8 @@ def update_note(
     - `suggestion_status` goes back to `pending`, and the old embedding is removed.
     Changing only the entry date does none of this.
     """
-    record = session.run(
+    record = write_one(
+        session,
         f"""
         MATCH (n:Note {{id: $note_id, user_id: $user_id}})
         // Writing first locks the note, so the comparison below sees the content left by any
@@ -146,8 +152,8 @@ def update_note(
         user_id=str(user_id),
         content=content,
         entry_date=entry_date,
-    ).single()
-    return _native(record["note"]) if record else None
+    )
+    return to_python(record["note"]) if record else None
 
 
 def delete_note(session: Session, user_id: UUID, note_id: UUID) -> bool:
@@ -155,7 +161,8 @@ def delete_note(session: Session, user_id: UUID, note_id: UUID) -> bool:
 
     Returns False if it doesn't exist or isn't the user's, so nothing was deleted.
     """
-    record = session.run(
+    record = write_one(
+        session,
         """
         MATCH (n:Note {id: $note_id, user_id: $user_id})
         DETACH DELETE n
@@ -163,15 +170,5 @@ def delete_note(session: Session, user_id: UUID, note_id: UUID) -> bool:
         """,
         note_id=str(note_id),
         user_id=str(user_id),
-    ).single()
+    )
     return record is not None and record["deleted"] > 0
-
-
-def _native(value: Any) -> Any:
-    """Convert Neo4j's date and time types to Python's, inside dicts and lists too."""
-    if isinstance(value, dict):
-        return {key: _native(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_native(item) for item in value]
-    to_native = getattr(value, "to_native", None)
-    return to_native() if callable(to_native) else value

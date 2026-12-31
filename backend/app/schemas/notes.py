@@ -1,5 +1,5 @@
-"""Note bodies, matching `NoteCreate`, `NoteUpdate`, `Note`, `NoteDetail`, `NoteList` and `Link`
-in docs/api/openapi.yaml."""
+"""Note and link bodies, matching `NoteCreate`, `NoteUpdate`, `Note`, `NoteDetail`, `NoteList`,
+`Link`, `LinkList` and `NoteSuggestions` in docs/api/openapi.yaml."""
 
 import uuid
 from datetime import date, datetime
@@ -77,3 +77,13 @@ class Link(BaseModel):
 
 class NoteDetail(Note):
     links: list[Link]  # accepted links to and from this note
+
+
+class LinkList(BaseModel):
+    items: list[Link]
+    total: int
+
+
+class NoteSuggestions(BaseModel):
+    status: Literal["pending", "ready", "failed"]  # the note's suggestion_status
+    items: list[Link] = Field(max_length=5)  # suggested links whose source is this note
