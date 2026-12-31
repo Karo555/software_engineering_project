@@ -5,6 +5,10 @@ threadpool the whole app shares, and anyone can call them without logging in. Li
 before the password is touched keeps one client from slowing down everyone else, and the
 per-email login limit slows down guessing one account's password.
 
+The tradeoff of the per-email limit: anyone who knows an email can keep that account from
+logging in by sending 10 wrong passwords every 15 minutes. #42 asks for the limit, and slowing
+down password guessing is worth more here than that nuisance.
+
 The counts live in memory, in one `RateLimiter` per app. That is right for the single Uvicorn
 process the backend runs today. Running several processes or servers would need a shared store
 such as Redis, or each one would allow the full limit.
@@ -47,22 +51,31 @@ class RateLimiter:
         self._lock = threading.Lock()  # sync endpoints run on several threads at once
         self._since_sweep = 0
 
-    def hit(self, key: str, limit: Limit) -> int | None:
-        """Count a request. Returns None if it's allowed, or the seconds until one will be.
+    def hit(self, *checks: tuple[str, Limit]) -> int | None:
+        """Count a request against each (key, limit), all or nothing.
 
-        A refused request isn't counted, so a client that keeps retrying isn't locked out for
-        longer than the window.
+        Returns None if every limit allows it, and records it under every key. Otherwise
+        records nothing and returns the seconds until all of them will allow it. So a request
+        refused by one limit doesn't use up another, a client that keeps retrying isn't locked
+        out for longer than the window, and refused requests add no keys to memory.
         """
         with self._lock:
             now = self._clock()
             self._sweep(now)
-            hits = self._hits.setdefault(key, deque())
-            self._windows[key] = limit.seconds
-            while hits and hits[0] <= now - limit.seconds:
-                hits.popleft()
-            if len(hits) >= limit.requests:
-                return max(1, math.ceil(hits[0] + limit.seconds - now))
-            hits.append(now)
+            waits = []
+            for key, limit in checks:
+                hits = self._hits.get(key)
+                if not hits:
+                    continue
+                while hits and hits[0] <= now - limit.seconds:
+                    hits.popleft()
+                if len(hits) >= limit.requests:
+                    waits.append(max(1, math.ceil(hits[0] + limit.seconds - now)))
+            if waits:
+                return max(waits)
+            for key, limit in checks:
+                self._hits.setdefault(key, deque()).append(now)
+                self._windows[key] = limit.seconds
             return None
 
     def _sweep(self, now: float) -> None:
@@ -70,20 +83,23 @@ class RateLimiter:
         if self._since_sweep < _SWEEP_EVERY:
             return
         self._since_sweep = 0
-        for key in [k for k, hits in self._hits.items() if hits[-1] <= now - self._windows[k]]:
+        expired = [
+            key
+            for key, hits in self._hits.items()
+            if not hits or hits[-1] <= now - self._windows[key]
+        ]
+        for key in expired:
             del self._hits[key], self._windows[key]
 
 
 def enforce(request: Request, *checks: tuple[str, Limit]) -> None:
     """Count the request against each (key, limit), and answer 429 if any is used up.
 
-    Each limit is checked on its own, so `Retry-After` is the longest wait among those that
-    refused, and the client won't be refused again when it retries then.
+    `Retry-After` is the longest wait among the limits that refused, so a retry then succeeds.
     """
     limiter: RateLimiter = request.app.state.rate_limiter
-    waits = [wait for key, limit in checks if (wait := limiter.hit(key, limit)) is not None]
-    if waits:
-        wait = max(waits)
+    wait = limiter.hit(*checks)
+    if wait is not None:
         raise ApiError(
             429,
             "rate_limited",

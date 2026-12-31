@@ -167,6 +167,10 @@ hashed or verified, and refused requests don't count:
 | `POST /auth/register` | 20 per hour per IP address |
 | `POST /auth/login` | 30 per 5 minutes per IP address, and 10 per 15 minutes per email |
 
+A request refused by one limit doesn't count towards the other. The per-email limit has a cost:
+anyone who knows an email can keep that account from logging in by sending 10 wrong passwords
+every 15 minutes. Slowing down password guessing was judged worth that.
+
 Account deletion, note creation and editing, and chat get theirs with #41, #30 and #38. The counts
 are kept in memory, which suits the single backend process; several processes would need a shared
 store such as Redis.

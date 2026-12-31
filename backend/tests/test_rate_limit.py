@@ -41,60 +41,60 @@ def test_allows_up_to_the_limit_then_says_how_long_to_wait(clock: FakeClock) -> 
     limiter = RateLimiter(clock)
     limit = Limit(3, 60)
 
-    assert [limiter.hit("k", limit) for _ in range(3)] == [None, None, None]
+    assert [limiter.hit(("k", limit)) for _ in range(3)] == [None, None, None]
     clock.now += 10
-    assert limiter.hit("k", limit) == 50
+    assert limiter.hit(("k", limit)) == 50
 
 
 def test_window_slides(clock: FakeClock) -> None:
     limiter = RateLimiter(clock)
     limit = Limit(2, 60)
-    limiter.hit("k", limit)
+    limiter.hit(("k", limit))
     clock.now += 30
-    limiter.hit("k", limit)
+    limiter.hit(("k", limit))
 
     clock.now += 30  # the first hit has just expired, the second hasn't
-    assert limiter.hit("k", limit) is None
-    assert limiter.hit("k", limit) == 30
+    assert limiter.hit(("k", limit)) is None
+    assert limiter.hit(("k", limit)) == 30
 
 
 def test_refused_requests_are_not_counted(clock: FakeClock) -> None:
     limiter = RateLimiter(clock)
     limit = Limit(1, 60)
-    limiter.hit("k", limit)
+    limiter.hit(("k", limit))
     for _ in range(100):
         clock.now += 0.5
-        limiter.hit("k", limit)
+        limiter.hit(("k", limit))
 
     clock.now = 1000.0 + 60
-    assert limiter.hit("k", limit) is None
+    assert limiter.hit(("k", limit)) is None
 
 
 def test_wait_is_at_least_one_second(clock: FakeClock) -> None:
     limiter = RateLimiter(clock)
     limit = Limit(1, 60)
-    limiter.hit("k", limit)
+    limiter.hit(("k", limit))
     clock.now += 59.9
 
-    assert limiter.hit("k", limit) == 1
+    assert limiter.hit(("k", limit)) == 1
 
 
 def test_keys_are_counted_separately(clock: FakeClock) -> None:
     limiter = RateLimiter(clock)
     limit = Limit(1, 60)
-    limiter.hit("a", limit)
+    limiter.hit(("a", limit))
 
-    assert limiter.hit("b", limit) is None
-    assert limiter.hit("a", limit) is not None
+    assert limiter.hit(("b", limit)) is None
+    assert limiter.hit(("a", limit)) is not None
 
 
 def test_expired_keys_are_forgotten(clock: FakeClock) -> None:
     limiter = RateLimiter(clock)
     limit = Limit(5, 60)
-    limiter.hit("old", limit)
+    limiter.hit(("old", limit))
     clock.now += 61
     for i in range(rate_limit._SWEEP_EVERY):
-        limiter.hit(f"new-{i % 10}", limit)
+        limiter.hit((f"new-{i % 10}", limit))
 
     assert "old" not in limiter._hits
     assert "new-0" in limiter._hits
@@ -105,9 +105,42 @@ def test_threads_cannot_exceed_the_limit() -> None:
     limit = Limit(25, 60)
 
     with ThreadPoolExecutor(16) as pool:
-        results = list(pool.map(lambda _: limiter.hit("k", limit), range(200)))
+        results = list(pool.map(lambda _: limiter.hit(("k", limit)), range(200)))
 
     assert results.count(None) == 25
+
+
+def test_a_refused_request_uses_up_no_other_limit(clock: FakeClock) -> None:
+    limiter = RateLimiter(clock)
+    narrow, wide = Limit(1, 60), Limit(3, 60)
+    limiter.hit(("ip", narrow))
+
+    for _ in range(10):
+        assert limiter.hit(("ip", narrow), ("email", wide)) == 60
+
+    # The email limit was never touched, so all 3 of its requests are still free.
+    assert [limiter.hit(("email", wide)) for _ in range(4)] == [None, None, None, 60]
+
+
+def test_wait_is_the_longest_among_the_refusing_limits(clock: FakeClock) -> None:
+    limiter = RateLimiter(clock)
+    limiter.hit(("a", Limit(1, 60)), ("b", Limit(1, 300)))
+    clock.now += 10
+
+    assert limiter.hit(("a", Limit(1, 60)), ("b", Limit(1, 300))) == 290
+    clock.now += 290
+    assert limiter.hit(("a", Limit(1, 60)), ("b", Limit(1, 300))) is None
+
+
+def test_refused_requests_add_no_keys(clock: FakeClock) -> None:
+    limiter = RateLimiter(clock)
+    limit = Limit(1, 60)
+    limiter.hit(("ip", limit))
+
+    for i in range(5000):
+        limiter.hit(("ip", limit), (f"made-up-{i}@example.com", limit))
+
+    assert list(limiter._hits) == ["ip"]
 
 
 # -------------------------------------------------------------- endpoints
@@ -187,6 +220,22 @@ def test_login_is_limited_per_ip(db_client: TestClient, limited: FakeClock) -> N
         assert login(db_client, f"nobody{i}@example.com").status_code == 401
 
     assert_rate_limited(login(db_client, "someone-else@example.com"))
+
+
+def test_login_refused_per_ip_leaves_the_email_limit_unused(
+    db_client: TestClient, limited: FakeClock
+) -> None:
+    register(db_client, "ana@example.com")
+    for i in range(LOGIN_PER_IP.requests):
+        login(db_client, f"nobody{i}@example.com")
+    for _ in range(LOGIN_PER_EMAIL.requests):
+        assert_rate_limited(login(db_client, "ana@example.com"))
+
+    limited.now += LOGIN_PER_IP.seconds
+    # All of Ana's email limit is still free: these never got near her password.
+    for _ in range(LOGIN_PER_EMAIL.requests - 1):
+        assert login(db_client, "ana@example.com", "wrong password").status_code == 401
+    assert login(db_client, "ana@example.com").status_code == 200
 
 
 def test_refused_login_never_checks_the_password(db_client: TestClient, limited: FakeClock) -> None:
