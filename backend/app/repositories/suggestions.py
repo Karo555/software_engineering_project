@@ -37,7 +37,8 @@ def get_note_suggestions(
         CALL (n) {{
             // Starting from the note itself, not from every note of the user.
             WITH n AS source
-            MATCH (source)-[r:LINKED_TO {{status: 'suggested'}}]->(target:Note {{user_id: $user_id}})
+            MATCH (source)-[r:LINKED_TO {{status: 'suggested'}}]->
+                  (target:Note {{user_id: $user_id}})
             WITH source, r, target ORDER BY r.score DESC, r.id LIMIT $max
             RETURN collect({LINK}) AS items
         }}
