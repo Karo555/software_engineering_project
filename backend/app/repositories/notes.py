@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from neo4j import Session
 
-from app.db.neo4j import to_python
+from app.db.neo4j import to_python, write_one
 
 # The properties returned for a note, as in the `Note` schema of docs/api/openapi.yaml.
 _NOTE = """n {
@@ -126,7 +126,8 @@ def update_note(
     - `suggestion_status` goes back to `pending`, and the old embedding is removed.
     Changing only the entry date does none of this.
     """
-    record = session.run(
+    record = write_one(
+        session,
         f"""
         MATCH (n:Note {{id: $note_id, user_id: $user_id}})
         // Writing first locks the note, so the comparison below sees the content left by any
@@ -151,7 +152,7 @@ def update_note(
         user_id=str(user_id),
         content=content,
         entry_date=entry_date,
-    ).single()
+    )
     return to_python(record["note"]) if record else None
 
 
@@ -160,7 +161,8 @@ def delete_note(session: Session, user_id: UUID, note_id: UUID) -> bool:
 
     Returns False if it doesn't exist or isn't the user's, so nothing was deleted.
     """
-    record = session.run(
+    record = write_one(
+        session,
         """
         MATCH (n:Note {id: $note_id, user_id: $user_id})
         DETACH DELETE n
@@ -168,5 +170,5 @@ def delete_note(session: Session, user_id: UUID, note_id: UUID) -> bool:
         """,
         note_id=str(note_id),
         user_id=str(user_id),
-    ).single()
+    )
     return record is not None and record["deleted"] > 0

@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from fastapi import Request
-from neo4j import Driver, GraphDatabase, Session
+from neo4j import Driver, GraphDatabase, Record, Session
 
 from app.config import Settings
 
@@ -80,3 +80,14 @@ def to_python(value: Any) -> Any:
         return [to_python(item) for item in value]
     to_native = getattr(value, "to_native", None)
     return to_native() if callable(to_native) else value
+
+
+def write_one(session: Session, query: str, **params: Any) -> Record | None:
+    """Run one write query in a managed transaction and return its single row, or None.
+
+    Writes that lock more than one thing (a note and its links) can deadlock with each other
+    when they touch the same note in opposite orders. Neo4j then aborts one of them with a
+    transient error; `execute_write` retries it, where a bare `session.run` would raise a 500.
+    The query must be safe to run again, which any single query is: a failed try is rolled back.
+    """
+    return session.execute_write(lambda tx: tx.run(query, params).single())

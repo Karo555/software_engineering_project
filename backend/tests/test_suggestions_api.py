@@ -351,3 +351,28 @@ def test_linked_note_ids_is_scoped_to_the_user(
     ana_id = uuid.UUID(api_client.get("/api/v1/auth/me", headers=ana).json()["id"])
 
     assert suggestions.linked_note_ids(neo4j_session, ana_id, uuid.UUID(bens)) == set()
+
+
+def test_deciding_during_an_edit_never_fails(
+    api_client: TestClient, neo4j_session: Session, ana: dict[str, str]
+) -> None:
+    """An edit locks the note, then its links; a decision locks the link, then its notes. When
+    both run at once Neo4j aborts one as a deadlock, and it must be retried, not become a 500.
+    Each round sends both at the same moment."""
+    for round_ in range(30):
+        a, b = create(api_client, ana), create(api_client, ana)
+        link_id = suggest(neo4j_session, a, b)
+
+        with ThreadPoolExecutor(2) as pool:
+            edit = pool.submit(
+                api_client.patch, f"{NOTES}/{a}", json={"content": f"Edit {round_}"}, headers=ana
+            )
+            accept = pool.submit(api_client.post, f"{SUGGESTIONS}/{link_id}/accept", headers=ana)
+
+        assert edit.result().status_code == 200, edit.result().text
+        # 200 if the accept went first, 404 if the edit had already dropped the suggestion.
+        assert accept.result().status_code in (200, 404), accept.result().text
+        links = api_client.get(f"{NOTES}/{a}", headers=ana).json()["links"]
+        assert [link["id"] for link in links] == (
+            [link_id] if accept.result().status_code == 200 else []
+        )

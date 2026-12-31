@@ -11,7 +11,7 @@ from uuid import UUID
 
 from neo4j import Session
 
-from app.db.neo4j import to_python
+from app.db.neo4j import to_python, write_one
 from app.repositories.notes import LINK
 
 # The contract allows at most 5 suggestions per saved note.
@@ -35,9 +35,9 @@ def get_note_suggestions(
         f"""
         MATCH (n:Note {{id: $note_id, user_id: $user_id}})
         CALL (n) {{
-            MATCH (source:Note)-[r:LINKED_TO {{status: 'suggested'}}]->
-                  (target:Note {{user_id: $user_id}})
-            WHERE source = n
+            // Starting from the note itself, not from every note of the user.
+            WITH n AS source
+            MATCH (source)-[r:LINKED_TO {{status: 'suggested'}}]->(target:Note {{user_id: $user_id}})
             WITH source, r, target ORDER BY r.score DESC, r.id LIMIT $max
             RETURN collect({LINK}) AS items
         }}
@@ -81,9 +81,12 @@ def decide_suggestion(
 
     The relationship is locked before its status is read, so of two decisions sent at the same
     time exactly one wins and the other sees the first one's result (the `_LOCK_` pattern from
-    the Neo4j manual on lost updates).
+    the Neo4j manual on lost updates). Run with retries, because it can deadlock with an edit
+    of the note, which locks the note and then its links; after the edit the suggestion may be
+    gone, and the result is None.
     """
-    record = session.run(
+    record = write_one(
+        session,
         f"""
         MATCH (source:Note {{user_id: $user_id}})-[r:LINKED_TO {{id: $link_id}}]->
               (target:Note {{user_id: $user_id}})
@@ -97,7 +100,7 @@ def decide_suggestion(
         link_id=str(link_id),
         user_id=str(user_id),
         decision=decision,
-    ).single()
+    )
     return (record["previous"], to_python(record["link"])) if record else None
 
 
