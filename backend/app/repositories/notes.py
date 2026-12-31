@@ -21,13 +21,13 @@ _NOTE = """n {
 }"""
 
 # A short reference to a note, as in the `NoteSummary` schema.
-_SUMMARY = "{{id: {0}.id, entry_date: {0}.entry_date, preview: left({0}.content, 140)}}"
+SUMMARY = "{{id: {0}.id, entry_date: {0}.entry_date, preview: left({0}.content, 140)}}"
 
 # A LINKED_TO relationship `r` from `source` to `target`, as in the `Link` schema.
 LINK = f"""r {{
     .id, .status, .type, .score, .reason, .origin, .created_at, .decided_at,
-    source: {_SUMMARY.format("source")},
-    target: {_SUMMARY.format("target")}
+    source: {SUMMARY.format("source")},
+    target: {SUMMARY.format("target")}
 }}"""
 
 
