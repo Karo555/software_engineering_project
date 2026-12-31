@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 from app import repositories
-from app.repositories import notes
+from app.repositories import notes, suggestions
 
 
 def repository_functions():
@@ -48,3 +48,23 @@ def test_get_note_returns_none_when_nothing_matches():
     session.run.return_value.single.return_value = None
 
     assert notes.get_note(session, uuid4(), uuid4()) is None
+
+
+def test_suggestion_deleted_while_waiting_for_its_lock_is_missing():
+    """An edit can delete the suggestion while a decision waits for the lock. The row still
+    comes back, with `previous` null; that must read as missing (404), not as a decided link
+    (409). The race is rare, so this stubs the database instead of timing real requests."""
+    session = MagicMock()
+    session.execute_write.return_value = {"previous": None, "link": {"id": None}}
+
+    assert suggestions.decide_suggestion(session, uuid4(), uuid4(), "accepted") is None
+
+
+def test_decided_suggestion_reports_its_previous_status():
+    session = MagicMock()
+    session.execute_write.return_value = {"previous": "rejected", "link": {"status": "rejected"}}
+
+    assert suggestions.decide_suggestion(session, uuid4(), uuid4(), "accepted") == (
+        "rejected",
+        {"status": "rejected"},
+    )

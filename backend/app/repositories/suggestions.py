@@ -102,7 +102,11 @@ def decide_suggestion(
         user_id=str(user_id),
         decision=decision,
     )
-    return (record["previous"], to_python(record["link"])) if record else None
+    # `previous` is null when an edit deleted the suggestion while this query waited for its
+    # lock: the row still comes back, but the relationship is gone. That's a missing link.
+    if record is None or record["previous"] is None:
+        return None
+    return record["previous"], to_python(record["link"])
 
 
 def linked_note_ids(session: Session, user_id: UUID, note_id: UUID) -> set[UUID]:
