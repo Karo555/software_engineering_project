@@ -16,6 +16,7 @@ from app.config import Settings, get_settings
 from app.db import neo4j, postgres
 from app.errors import UnhandledErrorMiddleware, register_error_handlers
 from app.logging_config import configure_logging
+from app.rate_limit import RateLimiter
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -37,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Nodebook API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
+    app.state.rate_limiter = RateLimiter()
 
     register_error_handlers(app)
     # Starlette wraps middleware in reverse order of adding, so this one ends up inside CORS
